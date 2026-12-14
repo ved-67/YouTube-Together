@@ -2,6 +2,7 @@ package com.vedant.youtubetogether
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -15,6 +16,10 @@ import androidx.core.view.setPadding
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import java.security.MessageDigest
 import android.util.Base64
 
@@ -25,16 +30,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var messageList: LinearLayout
     private lateinit var statusText: TextView
+    private lateinit var messageInput: EditText
     private var drawerOpen = false
     private var unlocked = false
     private var downX = 0f
     private var downY = 0f
-    private val messages = mutableListOf<String>()
+    private var messageListener: ListenerRegistration? = null
+    private data class ChatMessage(val id: String, val senderUid: String, val senderName: String, val body: String)
+    private val messages = mutableListOf<ChatMessage>()
     private val bg = 0xFF101010.toInt()
     private val panel = 0xFF171717.toInt()
-    private val accent = 0xFFE53935.toInt()
     private val white = 0xFFF5F5F5.toInt()
     private val muted = 0xFF9E9E9E.toInt()
+    private val messagesRef get() = FirebaseFirestore.getInstance()
+        .collection("conversations").document("together-private").collection("messages")
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,11 +62,22 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(youtube, FrameLayout.LayoutParams(-1, -1))
         val chatButton = TextView(this).apply {
-            text = "☰"; textSize = 23f; gravity = Gravity.CENTER
-            setTextColor(white); setBackgroundColor(accent); elevation = dp(8).toFloat()
+            text = "☰"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(8).toFloat()
+                setColor(0xAA292929.toInt())
+            }
+            elevation = dp(4).toFloat()
+            contentDescription = "Open Together chat"
             setOnClickListener { openDrawer() }
         }
-        root.addView(chatButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(12) })
+        root.addView(chatButton, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            rightMargin = dp(8)
+        })
         buildDrawer()
         root.addView(drawer, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * .84f).toInt(), -1, Gravity.END))
         drawer.translationX = (resources.displayMetrics.widthPixels * .84f)
@@ -66,21 +86,81 @@ class MainActivity : AppCompatActivity() {
         initializeFirebaseIdentity()
     }
 
-    // Creates a background Firebase identity. There is no login screen or user action.
     private fun initializeFirebaseIdentity() {
         val auth = FirebaseAuth.getInstance()
         if (auth.currentUser != null) {
-            statusText.text = "Private space · device identity ready"
+            startChatSync()
             return
         }
-        statusText.text = "Connecting securely…"
+        statusText.text = "Connecting to private chat…"
         auth.signInAnonymously().addOnCompleteListener(this) { task ->
             if (task.isSuccessful && auth.currentUser != null) {
-                statusText.text = "Private space · device connected"
+                startChatSync()
             } else {
-                statusText.text = "Offline · Firebase setup needed"
+                statusText.text = "Chat connection unavailable"
                 android.util.Log.e("TogetherFirebase", "Anonymous sign-in failed", task.exception)
             }
+        }
+    }
+
+    private fun startChatSync() {
+        statusText.text = "Connecting to shared chat…"
+        messageListener?.remove()
+        messageListener = messagesRef.orderBy("createdAt", Query.Direction.ASCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    statusText.text = if (error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                        "Private chat access not configured yet"
+                    else "Chat connection interrupted"
+                    android.util.Log.e("TogetherFirebase", "Message listener failed", error)
+                    return@addSnapshotListener
+                }
+                if (snapshot == null) return@addSnapshotListener
+                messages.clear()
+                snapshot.documents.forEach { doc ->
+                    val body = doc.getString("text") ?: return@forEach
+                    messages.add(ChatMessage(
+                        doc.id,
+                        doc.getString("senderUid") ?: "",
+                        doc.getString("senderName") ?: "Unknown",
+                        body
+                    ))
+                }
+                statusText.text = "Live chat · messages synced"
+                renderMessages()
+            }
+    }
+
+    private fun sendMessage() {
+        val body = messageInput.text.toString().trim()
+        if (body.isEmpty()) return
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        if (uid == null) {
+            statusText.text = "Connecting… try sending again"
+            initializeFirebaseIdentity()
+            return
+        }
+        if (body.length > 4000) {
+            messageInput.error = "Message is too long (maximum 4000 characters)"
+            return
+        }
+        val name = prefs.getString("display_name", "Vedant")?.take(40)?.ifBlank { "User" } ?: "User"
+        val payload = hashMapOf<String, Any>(
+            "senderUid" to uid,
+            "senderName" to name,
+            "text" to body,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        statusText.text = "Sending…"
+        messagesRef.add(payload).addOnSuccessListener {
+            messageInput.text.clear()
+            statusText.text = "Live chat · messages synced"
+        }.addOnFailureListener { error ->
+            statusText.text = if (error is com.google.firebase.firestore.FirebaseFirestoreException &&
+                error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                "Private chat access not configured yet"
+            else "Message not sent · check connection"
+            android.util.Log.e("TogetherFirebase", "Message send failed", error)
         }
     }
 
@@ -103,7 +183,7 @@ class MainActivity : AppCompatActivity() {
         header.addView(text("Together", 22f), LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(Button(this).apply { text = "Close"; setOnClickListener { closeDrawer() } })
         drawer.addView(header)
-        statusText = text("Private space", 12f, muted)
+        statusText = text("Connecting to private chat…", 12f, muted)
         drawer.addView(statusText)
         drawer.addView(View(this).apply { setBackgroundColor(0xFF333333.toInt()) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(12) })
@@ -117,20 +197,14 @@ class MainActivity : AppCompatActivity() {
         drawer.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         renderMessages()
         val composer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val input = EditText(this).apply {
+        messageInput = EditText(this).apply {
             hint = "Message…"; setTextColor(white); setHintTextColor(muted); setSingleLine(true)
             setPadding(dp(12)); setBackgroundColor(0xFF252525.toInt())
         }
-        composer.addView(input, LinearLayout.LayoutParams(0, dp(50), 1f))
+        composer.addView(messageInput, LinearLayout.LayoutParams(0, dp(50), 1f))
         composer.addView(Button(this).apply {
             text = "Send"
-            setOnClickListener {
-                val value = input.text.toString().trim()
-                if (value.isNotEmpty()) {
-                    messages.add(value); input.text.clear(); renderMessages()
-                    statusText.text = "Local preview · chat sync not connected yet"
-                }
-            }
+            setOnClickListener { sendMessage() }
         })
         drawer.addView(composer)
     }
@@ -138,15 +212,23 @@ class MainActivity : AppCompatActivity() {
     private fun renderMessages() {
         if (!::messageList.isInitialized) return
         messageList.removeAllViews()
-        if (messages.isEmpty()) messageList.addView(text("Your private conversation will appear here.", 14f, muted).apply {
+        if (messages.isEmpty()) messageList.addView(text("Messages from your shared conversation will appear here.", 14f, muted).apply {
             setPadding(0, dp(20), 0, dp(20))
         })
-        messages.forEach { body ->
-            messageList.addView(text(body).apply {
-                setPadding(dp(12)); setBackgroundColor(0xFF303030.toInt())
-                val lp = LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5); bottomMargin = dp(5) }
-                layoutParams = lp
-            })
+        val myUid = FirebaseAuth.getInstance().currentUser?.uid
+        messages.forEach { message ->
+            val bubble = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12))
+                setBackgroundColor(if (message.senderUid == myUid) 0xFF303B4A.toInt() else 0xFF303030.toInt())
+            }
+            bubble.addView(text(message.senderName, 11f, muted))
+            bubble.addView(text(message.body))
+            val lp = LinearLayout.LayoutParams(-2, -2).apply {
+                topMargin = dp(5); bottomMargin = dp(5)
+                gravity = if (message.senderUid == myUid) Gravity.END else Gravity.START
+            }
+            messageList.addView(bubble, lp)
         }
     }
 
@@ -173,7 +255,6 @@ class MainActivity : AppCompatActivity() {
     }
     private fun showDrawer() {
         drawer.animate().translationX(0f).setDuration(220).start()
-        statusText.text = "Private space"
     }
     private fun closeDrawer() {
         drawer.animate().translationX(drawer.width.toFloat()).setDuration(180).withEndAction { drawerOpen = false }.start()
@@ -234,6 +315,7 @@ class MainActivity : AppCompatActivity() {
         if (drawerOpen) closeDrawer() else if (youtube.canGoBack()) youtube.goBack() else super.onBackPressed()
     }
     override fun onDestroy() {
+        messageListener?.remove()
         youtube.destroy()
         super.onDestroy()
     }
