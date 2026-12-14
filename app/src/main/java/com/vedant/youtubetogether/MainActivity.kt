@@ -131,7 +131,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun installSwipe() {
-        root.setOnTouchListener { _, event ->
+        youtube.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; false }
                 MotionEvent.ACTION_UP -> {
