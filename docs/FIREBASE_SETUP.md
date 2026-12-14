@@ -1,40 +1,33 @@
-# Firebase integration plan for Together V1
+# Firebase setup and implementation status
 
-This document describes the intended backend setup. It is not evidence that Firebase is already connected.
+## App identity
+
+- Firebase project: `together-6a82a`
+- Android application ID: `com.vedant.youtubetogether`
+- Configuration file: `app/google-services.json`
 
 ## Product constraints
 
-- One fixed private conversation for the two intended phones.
-- No visible login, registration, room, invite-code, or pairing-code flow.
-- Use Firebase anonymous authentication silently after app launch.
-- No photos, profile pictures, file uploads, or media storage in V1.
+- No visible login or registration screen. Firebase Anonymous Authentication runs silently in the background.
+- No room creation, invite code, pairing code, or photo features.
+- One fixed private text conversation for the two intended devices.
+- The local panel password (default 6767) is only a local UI lock, not a Firebase credential.
 
-## Firebase products
+## Current Firebase wiring
 
-1. Firebase Authentication: enable Anonymous provider. Each installation receives a Firebase UID without a login screen.
-2. Cloud Firestore: store one conversation and its text messages.
-3. Firebase Realtime Database: store each approved UID's online state and transient typing state.
-4. Firebase Cloud Messaging: optional push notifications after the core chat is working.
+- Google Services Gradle plugin is applied.
+- Firebase Android BoM, Authentication, Cloud Firestore, and Realtime Database SDKs are included.
+- App attempts anonymous sign-in on launch and displays a connection state in the chat panel.
+- Firestore messages, Realtime Database presence/typing, receipts, and push notifications are not implemented yet.
 
-## Critical access-control requirement
+## Security gate before database access
 
-The panel password (default 6767) is only a local app lock. It must never be used as the database credential or hardcoded as a shared backend secret.
+Because there is no pairing flow, the two intended anonymous Firebase UIDs must be approved out-of-band and explicitly allowlisted in Firestore and Realtime Database rules. Do not enable public/test-mode access. The app must not write or read chat data until restrictive rules are deployed. If app data is cleared or the app is reinstalled, its anonymous UID may change and require re-approval.
 
-Because there is no pairing flow, the two Firebase anonymous UIDs must be approved out-of-band during setup and placed in restrictive database security rules. Rules must allow only those two UIDs to read/write the fixed conversation and their own presence records. All other authenticated users and unauthenticated clients must be denied. Never deploy test-mode/public rules and never include a service-account/private key in the APK.
+## Required Firebase Console action
 
-Anonymous identities can be lost if app data is cleared or the app is reinstalled. A recovery/re-approval procedure will be needed unless a different device-approval mechanism is added later.
-
-## Implementation sequence
-
-- Add Firebase BoM, Authentication, Firestore, and Realtime Database Android dependencies.
-- Add the Firebase Android app configuration (google-services.json) for application ID com.vedant.youtubetogether.
-- Apply the Google Services Gradle plugin.
-- Sign in anonymously in the background; show no login UI.
-- Implement a single fixed conversation document and message collection.
-- Add restrictive UID allowlist rules before enabling live traffic.
-- Implement presence, typing, receipts, and notification delivery.
-- Verify on both intended phones, then build and test a release candidate.
+In Firebase Console, open Authentication → Sign-in method and enable the Anonymous provider. Then run the app on each intended phone once. Both anonymous identities will appear in Authentication → Users. Record only the two intended UIDs for the later rules setup; do not post them publicly.
 
 ## Status
 
-Not implemented yet. The current app still stores messages locally and does not sync between phones. Do not add Firebase configuration secrets or claim realtime functionality until the integration and rules have been tested.
+Firebase SDK wiring and silent anonymous identity initialization are added, but a successful build and Firebase sign-in have not yet been verified. Messaging is still a local preview, not live cross-device chat.
