@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "948190080422",
+    "project_id": "together-6a82a",
+    "storage_bucket": "together-6a82a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:948190080422:android:63111c7abf260367b63367",
+        "android_client_info": {
+          "package_name": "com.vedant.youtubetogether"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAw7w-6Qq2Nq3dS6OpK9lEx7ExnBqO4S0k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
