@@ -1,28 +1,37 @@
 # Together — Android app
 
-Together is an Android app that loads the YouTube mobile website and provides a private, password-locked side panel.
+Together is a YouTube-in-app experience with a right-side, password-locked private text-chat panel.
 
-## Current scope
-- Native Kotlin Android project.
-- YouTube mobile site in WebView (no YouTube Data API).
-- Right-side sliding panel with a floating button and swipe gesture.
-- Local encrypted-preferences panel lock; default password: `6767`.
-- Change-password and display-name settings.
-- Text-chat foundation.
-- Initial Supabase database schema for private two-member rooms and text messages.
-- GitHub Actions workflow for a debug APK artifact.
+## Locked V1 scope
 
-## Not included in this version
-- Photo sharing in chat.
-- Profile pictures or profile-picture syncing.
+- Open YouTube mobile web at https://m.youtube.com/ inside the app (no YouTube Data API).
+- Open/close the chat panel with a right-swipe gesture and a floating chat control.
+- Ask for a local panel password whenever the panel is locked. Default first-use password: 6767. The user can change it in Settings.
+- One fixed private conversation shared by the two intended devices. There is no room creation, invite code, pairing-code screen, or login screen.
+- Text-only chat. No photo sharing and no profile pictures.
+- Editable display names.
+- Planned chat features: message history, real-time updates, online/offline presence, typing indicator, read receipts, replies, edit/delete, reactions, search, pinned messages, chat appearance settings, notifications, and YouTube-link sharing.
 
-These can be considered for a later update.
+## Backend decision
 
-## Honest feature status
-This is the first Android foundation, not yet the completed two-phone release. Messages and display names currently stay on the same device. Cross-device authentication, realtime text-message sync, online presence, typing indicators, read receipts, and notifications still need the Supabase client integration and project credentials. The app must not claim a message was delivered to the other phone until that integration is finished.
+Firebase is the selected backend direction:
+- Firebase Authentication with anonymous sign-in silently in the background (no visible login form).
+- Cloud Firestore for the single conversation and message history.
+- Firebase Realtime Database for presence and typing state.
+- Firebase Cloud Messaging for notifications, if notification delivery is configured.
+
+The local panel password only unlocks the panel on that device. It is not the shared-chat security boundary and does not identify the two devices to Firebase. The eventual Firestore/Realtime Database rules must restrict access to the two explicitly approved anonymous-auth UIDs. Do not make the database publicly readable/writable. Do not put service-account credentials in the Android app.
+
+## Current implementation status — not a finished release
+
+The current Kotlin app is a UI foundation. YouTube WebView, the right-side drawer, local password lock, and local display-name setting exist. Messages are currently held in memory/on-device only; they do not reach another phone. Firebase SDK integration, silent anonymous auth, fixed-conversation database rules, persistent message history, presence, typing, read receipts, push notifications, and two-device testing are not implemented yet.
+
+No photo/profile-image code or media-storage feature is part of V1.
 
 ## Build
-Open in Android Studio with JDK 17 and Android SDK 35, or run the workflow in the GitHub Actions tab. The workflow is intended to upload `app-debug.apk`; a successful build has not yet been verified.
 
-## YouTube
-The app loads `https://m.youtube.com/` without the YouTube Data API. YouTube sign-in and playback inside WebView can differ from Chrome or the official YouTube app.
+Open the project in Android Studio with JDK 17 and Android SDK 35, or use the GitHub Actions workflow in the Actions tab. The workflow is intended to upload a debug APK. Do not treat the app as release-ready until a successful build and two-device test are verified.
+
+## YouTube note
+
+The app loads YouTube's mobile website in a WebView. Playback, sign-in, and some site behavior can differ from Chrome or the official YouTube app.
