@@ -21,7 +21,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
-import com.google.firebase.messaging.FirebaseMessaging
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -45,7 +44,6 @@ class MainActivity : AppCompatActivity() {
     private var typingListener: ListenerRegistration? = null
     private var presenceListener: ListenerRegistration? = null
     private var typingText: TextView? = null
-    private var notificationButton: Button? = null
     private var replyToId: String? = null
     private var replyToText: String? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -99,7 +97,6 @@ class MainActivity : AppCompatActivity() {
         installSwipe()
         setContentView(root)
         initializeFirebaseIdentity()
-        createNotificationChannel()
     }
 
     private fun initializeFirebaseIdentity() {
@@ -182,19 +179,22 @@ class MainActivity : AppCompatActivity() {
             payload["replyToText"] = replyToText!!
         }
         statusText.text = "Sending…"
-        // Clear immediately for a responsive composer. Firestore queues writes while offline
-        // and retries when connectivity returns; restore text only if this send fails.
+        val messageRef = messagesRef.document()
+        messages.add(ChatMessage(messageRef.id, uid, name, body, replyToText, false, listOf(uid)))
+        renderMessages()
         messageInput.text.clear()
-        messagesRef.add(payload).addOnSuccessListener {
+        messageRef.set(payload).addOnSuccessListener {
             replyToId = null
             replyToText = null
-            statusText.text = "Connected"
+            statusText.text = "Sent"
         }.addOnFailureListener { error ->
+            messages.removeAll { it.id == messageRef.id }
+            renderMessages()
             if (messageInput.text.isNullOrEmpty()) messageInput.setText(body)
             statusText.text = if (error is com.google.firebase.firestore.FirebaseFirestoreException &&
                 error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED)
-                "Access is not configured yet"
-            else "Couldn't send · retry when connected"
+                "Chat access not configured"
+            else "Send failed · check connection"
             android.util.Log.e("YoutubaChat", "Message send failed", error)
         }
     }
@@ -253,15 +253,7 @@ class MainActivity : AppCompatActivity() {
         presenceListener?.remove()
         presenceListener = ref.addSnapshotListener { snap, _ ->
             val otherOnline = snap?.documents?.any { it.id != uid && it.getBoolean("online") == true } == true
-            statusText.text = if (otherOnline) "Online" else "Connected"
             typingText?.text = if (snap?.documents?.any { it.id != uid && it.getBoolean("typing") == true } == true) "Typing…" else ""
-        }
-    }
-
-    private fun createNotificationChannel() {
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            val channel = android.app.NotificationChannel("messages", "Messages", android.app.NotificationManager.IMPORTANCE_HIGH)
-            getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
@@ -284,17 +276,6 @@ class MainActivity : AppCompatActivity() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(text("Messages", 22f), LinearLayout.LayoutParams(0, -2, 1f))
-        notificationButton = Button(this).apply {
-            text = if (prefs.getBoolean("notifications_enabled", false)) "Get notifications: On" else "Get notifications: Off"
-            setOnClickListener {
-                val on = !prefs.getBoolean("notifications_enabled", false)
-                prefs.edit().putBoolean("notifications_enabled", on).apply()
-                if (on) FirebaseMessaging.getInstance().subscribeToTopic("youtuba_messages")
-                else FirebaseMessaging.getInstance().unsubscribeFromTopic("youtuba_messages")
-                text = if (on) "Get notifications: On" else "Get notifications: Off"
-            }
-        }
-        header.addView(notificationButton)
         header.addView(Button(this).apply { text = "Close"; setOnClickListener { closeDrawer() } })
         drawer.addView(header)
         statusText = text("Connecting…", 12f, muted)
