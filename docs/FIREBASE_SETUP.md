@@ -17,17 +17,21 @@
 
 - Google Services Gradle plugin is applied.
 - Firebase Android BoM, Authentication, Cloud Firestore, and Realtime Database SDKs are included.
-- App attempts anonymous sign-in on launch and displays a connection state in the chat panel.
-- Firestore messages, Realtime Database presence/typing, receipts, and push notifications are not implemented yet.
+- Anonymous Authentication runs silently at app launch.
+- The chat now listens to Firestore at `conversations/together-private/messages`, ordered by server timestamp.
+- Sending a message writes its sender UID, display name, text, and server timestamp to that collection.
+- Firestore snapshot updates render on both connected devices and Firestore's local persistence supports cached history.
+- Realtime Database presence/typing, read receipts, and push notifications are not implemented yet.
+- A successful build and two-device runtime test are still required.
 
 ## Security gate before database access
 
-Because there is no pairing flow, the two intended anonymous Firebase UIDs must be approved out-of-band and explicitly allowlisted in Firestore and Realtime Database rules. Do not enable public/test-mode access. The app must not write or read chat data until restrictive rules are deployed. If app data is cleared or the app is reinstalled, its anonymous UID may change and require re-approval.
+Because there is no pairing flow, the two intended anonymous Firebase UIDs must be approved out-of-band and explicitly allowlisted in Firestore rules. Do not enable public/test-mode access. Until restrictive rules are deployed, Firestore should deny access; the app reports that private chat access is not configured rather than falling back to a fake local chat. If app data is cleared or the app is reinstalled, its anonymous UID may change and require re-approval.
 
 ## Required Firebase Console action
 
-In Firebase Console, open Authentication → Sign-in method and enable the Anonymous provider. Then run the app on each intended phone once. Both anonymous identities will appear in Authentication → Users. Record only the two intended UIDs for the later rules setup; do not post them publicly.
+In Firebase Console, open Authentication → Sign-in method and enable the Anonymous provider. After a successful APK build, run the app on each intended phone once. Both anonymous identities will appear in Authentication → Users. Keep the two UIDs private and use them to create the restrictive Firestore allowlist rules. Do not post them publicly.
 
 ## Status
 
-Firebase SDK wiring and silent anonymous identity initialization are added, but a successful build and Firebase sign-in have not yet been verified. Messaging is still a local preview, not live cross-device chat.
+Firestore live-message code is now wired in the app, but it is not yet verified by a successful build or two-device test. The database rules must be secured for the two approved UIDs before the chat can exchange messages.
