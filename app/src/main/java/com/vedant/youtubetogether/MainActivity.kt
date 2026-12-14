@@ -114,7 +114,7 @@ class MainActivity : AppCompatActivity() {
             if (task.isSuccessful && auth.currentUser != null) {
                 startChatSync()
                 startPresence()
-            }
+            } else {
                 statusText.text = "Chat connection unavailable"
                 android.util.Log.e("TogetherFirebase", "Anonymous sign-in failed", task.exception)
             }
