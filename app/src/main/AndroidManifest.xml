@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
-        android:label="Youtuba"
+        android:label="Shorts"
         android:icon="@drawable/youtuba_icon"
         android:roundIcon="@drawable/youtuba_icon"
         android:theme="@style/AppTheme"
