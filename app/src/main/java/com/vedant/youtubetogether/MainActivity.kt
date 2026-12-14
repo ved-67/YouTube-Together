@@ -138,7 +138,10 @@ class MainActivity : AppCompatActivity() {
                         doc.id,
                         doc.getString("senderUid") ?: "",
                         doc.getString("senderName") ?: "Unknown",
-                        body
+                        body,
+                        doc.getString("replyToText"),
+                        doc.getBoolean("edited") ?: false,
+                        (doc.get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
                     ))
                 }
                 statusText.text = "Live chat · messages synced"
@@ -243,7 +246,10 @@ class MainActivity : AppCompatActivity() {
                 setBackgroundColor(if (message.senderUid == myUid) 0xFF303B4A.toInt() else 0xFF303030.toInt())
             }
             bubble.addView(text(message.senderName, 11f, muted))
+            if (!message.replyText.isNullOrBlank()) bubble.addView(text("Reply: " + message.replyText, 12f, muted))
             bubble.addView(text(message.body))
+            if (message.edited) bubble.addView(text("Edited", 10f, muted))
+            if (message.senderUid == myUid && message.seenBy.any { it != myUid }) bubble.addView(text("Seen", 10f, muted))
             val lp = LinearLayout.LayoutParams(-2, -2).apply {
                 topMargin = dp(5); bottomMargin = dp(5)
                 gravity = if (message.senderUid == myUid) Gravity.END else Gravity.START
