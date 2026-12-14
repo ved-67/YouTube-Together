@@ -4,6 +4,10 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -28,7 +32,12 @@ import android.text.TextWatcher
 import java.security.MessageDigest
 import android.util.Base64
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), SensorEventListener {
+    private lateinit var sensorManager: SensorManager
+    private var accelerometer: Sensor? = null
+    private var shakeCount = 0
+    private var firstShakeAt = 0L
+    private var lastShakeAt = 0L
     private lateinit var root: FrameLayout
     private lateinit var youtube: WebView
     private lateinit var drawer: LinearLayout
@@ -64,6 +73,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = securePrefs()
+        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
+        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         root = FrameLayout(this).apply { setBackgroundColor(bg) }
         youtube = WebView(this).apply {
             setBackgroundColor(bg)
@@ -403,8 +414,39 @@ class MainActivity : AppCompatActivity() {
     }
     private fun showDrawer() {
         drawer.animate().translationX(0f).setDuration(220).start()
+        if (unlocked) {
+            shakeCount = 0
+            firstShakeAt = 0L
+            lastShakeAt = 0L
+            accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        }
     }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER || !drawerOpen || !unlocked) return
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
+        val magnitude = kotlin.math.sqrt(x * x + y * y + z * z)
+        val now = System.currentTimeMillis()
+        if (magnitude > 15.0f && now - lastShakeAt > 350L) {
+            if (firstShakeAt == 0L || now - firstShakeAt > 2200L) {
+                shakeCount = 0
+                firstShakeAt = now
+            }
+            shakeCount++
+            lastShakeAt = now
+            if (shakeCount >= 3) {
+                sensorManager.unregisterListener(this)
+                closeDrawer()
+                toast("Locked")
+            }
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) { }
     private fun closeDrawer() {
+        sensorManager.unregisterListener(this)
         drawer.animate().translationX(drawer.width.toFloat()).setDuration(180).withEndAction { drawerOpen = false; unlocked = false }.start()
     }
 
@@ -469,6 +511,7 @@ class MainActivity : AppCompatActivity() {
             FirebaseFirestore.getInstance().collection("presence").document(uid)
                 .set(mapOf("online" to false, "typing" to false, "lastSeen" to FieldValue.serverTimestamp()), SetOptions.merge())
         }
+        sensorManager.unregisterListener(this)
         if (drawerOpen) {
             drawer.animate().cancel()
             drawer.translationX = drawer.width.toFloat()
