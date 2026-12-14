@@ -204,6 +204,17 @@ class MainActivity : AppCompatActivity() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(text("Messages", 22f), LinearLayout.LayoutParams(0, -2, 1f))
+        notificationButton = Button(this).apply {
+            text = if (prefs.getBoolean("notifications_enabled", false)) "Get notifications: On" else "Get notifications: Off"
+            setOnClickListener {
+                val on = !prefs.getBoolean("notifications_enabled", false)
+                prefs.edit().putBoolean("notifications_enabled", on).apply()
+                if (on) FirebaseMessaging.getInstance().subscribeToTopic("youtuba_messages")
+                else FirebaseMessaging.getInstance().unsubscribeFromTopic("youtuba_messages")
+                text = if (on) "Get notifications: On" else "Get notifications: Off"
+            }
+        }
+        header.addView(notificationButton)
         header.addView(Button(this).apply { text = "Close"; setOnClickListener { closeDrawer() } })
         drawer.addView(header)
         statusText = text("Connecting…", 12f, muted)
@@ -214,6 +225,8 @@ class MainActivity : AppCompatActivity() {
         toolbar.addView(text("Chat", 19f), LinearLayout.LayoutParams(0, -2, 1f))
         toolbar.addView(Button(this).apply { text = "Settings"; setOnClickListener { settingsDialog() } })
         drawer.addView(toolbar)
+        typingText = text("", 12f, muted)
+        drawer.addView(typingText)
         val scroll = ScrollView(this)
         messageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(messageList)
