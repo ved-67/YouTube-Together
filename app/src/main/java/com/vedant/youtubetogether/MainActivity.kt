@@ -63,7 +63,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(youtube, FrameLayout.LayoutParams(-1, -1))
         val chatButton = TextView(this).apply {
             text = "☰"
-            textSize = 17f
+            textSize = 13f
             gravity = Gravity.CENTER
             setTextColor(white)
             background = GradientDrawable().apply {
@@ -72,10 +72,10 @@ class MainActivity : AppCompatActivity() {
                 setColor(0xAA292929.toInt())
             }
             elevation = dp(4).toFloat()
-            contentDescription = "Open Together chat"
+            contentDescription = "Open chat"
             setOnClickListener { openDrawer() }
         }
-        root.addView(chatButton, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+        root.addView(chatButton, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.END or Gravity.CENTER_VERTICAL).apply {
             rightMargin = dp(8)
         })
         buildDrawer()
@@ -92,7 +92,7 @@ class MainActivity : AppCompatActivity() {
             startChatSync()
             return
         }
-        statusText.text = "Connecting to private chat…"
+        statusText.text = "Connecting…"
         auth.signInAnonymously().addOnCompleteListener(this) { task ->
             if (task.isSuccessful && auth.currentUser != null) {
                 startChatSync()
@@ -106,11 +106,11 @@ class MainActivity : AppCompatActivity() {
     private fun startChatSync() {
         statusText.text = "Connecting to shared chat…"
         messageListener?.remove()
-        messageListener = messagesRef.orderBy("createdAt", Query.Direction.ASCENDING)
+        messageListener = messagesRef.orderBy("createdAt", Query.Direction.ASCENDING).limit(100)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     statusText.text = if (error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED)
-                        "Private chat access not configured yet"
+                        "Access is not configured yet"
                     else "Chat connection interrupted"
                     android.util.Log.e("TogetherFirebase", "Message listener failed", error)
                     return@addSnapshotListener
@@ -152,15 +152,18 @@ class MainActivity : AppCompatActivity() {
             "createdAt" to FieldValue.serverTimestamp()
         )
         statusText.text = "Sending…"
+        // Clear immediately for a responsive composer. Firestore queues writes while offline
+        // and retries when connectivity returns; restore text only if this send fails.
+        messageInput.text.clear()
         messagesRef.add(payload).addOnSuccessListener {
-            messageInput.text.clear()
-            statusText.text = "Live chat · messages synced"
+            statusText.text = "Connected"
         }.addOnFailureListener { error ->
+            if (messageInput.text.isNullOrEmpty()) messageInput.setText(body)
             statusText.text = if (error is com.google.firebase.firestore.FirebaseFirestoreException &&
                 error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED)
-                "Private chat access not configured yet"
-            else "Message not sent · check connection"
-            android.util.Log.e("TogetherFirebase", "Message send failed", error)
+                "Access is not configured yet"
+            else "Couldn't send · retry when connected"
+            android.util.Log.e("YoutubaChat", "Message send failed", error)
         }
     }
 
@@ -171,6 +174,8 @@ class MainActivity : AppCompatActivity() {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
     } catch (_: Exception) { getSharedPreferences("together_secure_fallback", MODE_PRIVATE) }
 
+    private fun numericPasswordInput() = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun text(value: String, size: Float = 15f, color: Int = white) =
         TextView(this).apply { this.text = value; textSize = size; setTextColor(color) }
@@ -180,10 +185,10 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(panel); setPadding(dp(16)); elevation = dp(16).toFloat()
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("Together", 22f), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(text("Messages", 22f), LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(Button(this).apply { text = "Close"; setOnClickListener { closeDrawer() } })
         drawer.addView(header)
-        statusText = text("Connecting to private chat…", 12f, muted)
+        statusText = text("Connecting…", 12f, muted)
         drawer.addView(statusText)
         drawer.addView(View(this).apply { setBackgroundColor(0xFF333333.toInt()) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(12) })
@@ -257,14 +262,13 @@ class MainActivity : AppCompatActivity() {
         drawer.animate().translationX(0f).setDuration(220).start()
     }
     private fun closeDrawer() {
-        drawer.animate().translationX(drawer.width.toFloat()).setDuration(180).withEndAction { drawerOpen = false }.start()
+        drawer.animate().translationX(drawer.width.toFloat()).setDuration(180).withEndAction { drawerOpen = false; unlocked = false }.start()
     }
 
     private fun passwordDialog() {
-        val field = EditText(this).apply { hint = "Enter password"; inputType = 129 }
-        val dialog = AlertDialog.Builder(this).setTitle("Unlock Together")
-            .setMessage("Enter your private chat password").setView(field).setCancelable(false)
-            .setPositiveButton("Unlock", null).setNegativeButton("Cancel") { _, _ -> drawerOpen = false }.create()
+        val field = EditText(this).apply { hint = "PIN"; inputType = numericPasswordInput() }
+        val dialog = AlertDialog.Builder(this).setTitle("Enter").setView(field).setCancelable(false)
+            .setPositiveButton("Enter", null).setNegativeButton("Cancel") { _, _ -> drawerOpen = false }.create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val saved = prefs.getString("panel_hash", null) ?: hash("6767")
@@ -279,21 +283,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun settingsDialog() {
         AlertDialog.Builder(this).setTitle("Settings")
-            .setItems(arrayOf("Change chat password", "Change display name")) { _, which ->
+            .setItems(arrayOf("Change PIN", "Change display name")) { _, which ->
                 if (which == 0) changePasswordDialog() else changeNameDialog()
             }.show()
     }
     private fun changePasswordDialog() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20)) }
-        val old = EditText(this).apply { hint = "Current password"; inputType = 129 }
-        val new = EditText(this).apply { hint = "New password (4+ characters)"; inputType = 129 }
+        val old = EditText(this).apply { hint = "Current PIN"; inputType = numericPasswordInput() }
+        val new = EditText(this).apply { hint = "New PIN (4+ digits)"; inputType = numericPasswordInput() }
         box.addView(old); box.addView(new)
-        AlertDialog.Builder(this).setTitle("Change password").setView(box)
+        AlertDialog.Builder(this).setTitle("Change PIN").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 val saved = prefs.getString("panel_hash", null) ?: hash("6767")
                 if (!MessageDigest.isEqual(hash(old.text.toString()).toByteArray(), saved.toByteArray())) toast("Current password is incorrect")
                 else if (new.text.toString().length < 4) toast("Use at least 4 characters")
-                else { prefs.edit().putString("panel_hash", hash(new.text.toString())).apply(); toast("Password changed") }
+                else { prefs.edit().putString("panel_hash", hash(new.text.toString())).apply(); toast("PIN changed") }
             }.setNegativeButton("Cancel", null).show()
     }
     private fun changeNameDialog() {
@@ -314,6 +318,16 @@ class MainActivity : AppCompatActivity() {
     override fun onBackPressed() {
         if (drawerOpen) closeDrawer() else if (youtube.canGoBack()) youtube.goBack() else super.onBackPressed()
     }
+    override fun onPause() {
+        super.onPause()
+        if (drawerOpen) {
+            drawer.animate().cancel()
+            drawer.translationX = drawer.width.toFloat()
+            drawerOpen = false
+        }
+        unlocked = false
+    }
+
     override fun onDestroy() {
         messageListener?.remove()
         youtube.destroy()
