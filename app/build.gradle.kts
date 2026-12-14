@@ -11,8 +11,6 @@ android {
         targetSdk = 28
         versionCode = 1
         versionName = "1.0.0"
-        buildConfigField("String", "SUPABASE_URL", "\"\${providers.gradleProperty("SUPABASE_URL").orNull ?: ""}\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"\${providers.gradleProperty("SUPABASE_ANON_KEY").orNull ?: ""}\"")
     }
     buildFeatures { buildConfig = true }
     compileOptions {
