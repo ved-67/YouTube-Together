@@ -137,8 +137,8 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_UP -> {
                     val dx = event.x - downX
                     val dy = kotlin.math.abs(event.y - downY)
-                    if (dy < dp(80) && dx < -dp(90) && !drawerOpen) { openDrawer(); true }
-                    else if (dy < dp(80) && dx > dp(90) && drawerOpen) { closeDrawer(); true }
+                    if (dy < dp(80) && dx > dp(90) && !drawerOpen) { openDrawer(); true }
+                    else if (dy < dp(80) && dx < -dp(90) && drawerOpen) { closeDrawer(); true }
                     else false
                 }
                 else -> false
