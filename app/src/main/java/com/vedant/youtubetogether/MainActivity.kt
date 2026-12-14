@@ -44,6 +44,8 @@ class MainActivity : AppCompatActivity() {
     private var typingListener: ListenerRegistration? = null
     private var presenceListener: ListenerRegistration? = null
     private var typingText: TextView? = null
+    private var presenceText: TextView? = null
+    private var replyPreview: TextView? = null
     private var replyToId: String? = null
     private var replyToText: String? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -186,6 +188,7 @@ class MainActivity : AppCompatActivity() {
         messageRef.set(payload).addOnSuccessListener {
             replyToId = null
             replyToText = null
+            updateReplyPreview()
             statusText.text = "Sent"
         }.addOnFailureListener { error ->
             messages.removeAll { it.id == messageRef.id }
@@ -216,7 +219,19 @@ class MainActivity : AppCompatActivity() {
     private fun chooseReply(message: ChatMessage) {
         replyToId = message.id
         replyToText = message.body.take(160)
-        toast("Replying to " + message.senderName)
+        updateReplyPreview()
+        messageInput.requestFocus()
+    }
+
+    private fun updateReplyPreview() {
+        val preview = replyPreview ?: return
+        if (replyToId == null || replyToText.isNullOrBlank()) {
+            preview.text = ""
+            preview.visibility = View.GONE
+        } else {
+            preview.text = "Replying to: " + replyToText + "   ×"
+            preview.visibility = View.VISIBLE
+        }
     }
 
     private fun showMessageActions(message: ChatMessage) {
@@ -251,9 +266,16 @@ class MainActivity : AppCompatActivity() {
         val ref = FirebaseFirestore.getInstance().collection("presence")
         ref.document(uid).set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp(), "typing" to false), SetOptions.merge())
         presenceListener?.remove()
-        presenceListener = ref.addSnapshotListener { snap, _ ->
-            val otherOnline = snap?.documents?.any { it.id != uid && it.getBoolean("online") == true } == true
-            typingText?.text = if (snap?.documents?.any { it.id != uid && it.getBoolean("typing") == true } == true) "Typing…" else ""
+        presenceListener = ref.addSnapshotListener { snap, error ->
+            if (error != null || snap == null) {
+                presenceText?.text = "Status unavailable"
+                return@addSnapshotListener
+            }
+            val other = snap.documents.firstOrNull { it.id != uid }
+            val otherOnline = other?.getBoolean("online") == true
+            presenceText?.text = if (otherOnline) "Online" else "Offline"
+            presenceText?.setTextColor(if (otherOnline) 0xFF4CAF50.toInt() else muted)
+            typingText?.text = if (other?.getBoolean("typing") == true) "Typing…" else ""
         }
     }
 
@@ -286,13 +308,23 @@ class MainActivity : AppCompatActivity() {
         toolbar.addView(text("Chat", 19f), LinearLayout.LayoutParams(0, -2, 1f))
         toolbar.addView(Button(this).apply { text = "Settings"; setOnClickListener { settingsDialog() } })
         drawer.addView(toolbar)
-        typingText = text("", 12f, muted)
+        presenceText = text("Offline", 11f, muted)
+        drawer.addView(presenceText)
+        typingText = text("", 12f, 0xFFFF3B30.toInt()).apply {
+            setShadowLayer(dp(7).toFloat(), 0f, 0f, 0xFFFF1744.toInt())
+        }
         drawer.addView(typingText)
         val scroll = ScrollView(this)
         messageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(messageList)
         drawer.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         renderMessages()
+        replyPreview = text("", 12f, 0xFFFFB4B0.toInt()).apply {
+            visibility = View.GONE
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setOnClickListener { replyToId = null; replyToText = null; updateReplyPreview() }
+        }
+        drawer.addView(replyPreview)
         val composer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         messageInput = EditText(this).apply {
             hint = "Message…"; setTextColor(white); setHintTextColor(muted); setSingleLine(true)
