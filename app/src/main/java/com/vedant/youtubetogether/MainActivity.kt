@@ -199,6 +199,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setTyping(value: Boolean) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        FirebaseFirestore.getInstance().collection("presence").document(uid)
+            .set(mapOf("typing" to value, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
+            FirebaseFirestore.getInstance().collection("presence").document(uid)
+                .set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp()), SetOptions.merge())
+        }
+    }
+
     private fun chooseReply(message: ChatMessage) {
         replyToId = message.id
         replyToText = message.body.take(160)
@@ -304,6 +318,20 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(12)); setBackgroundColor(0xFF252525.toInt())
         }
         composer.addView(messageInput, LinearLayout.LayoutParams(0, dp(50), 1f))
+        messageInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!s.isNullOrBlank()) {
+                    setTyping(true)
+                    handler.removeCallbacks(stopTyping)
+                    handler.postDelayed(stopTyping, 1600)
+                } else {
+                    handler.removeCallbacks(stopTyping)
+                    setTyping(false)
+                }
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         composer.addView(Button(this).apply {
             text = "Send"
             setOnClickListener { sendMessage() }
@@ -323,6 +351,8 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12))
                 setBackgroundColor(if (message.senderUid == myUid) 0xFF303B4A.toInt() else 0xFF303030.toInt())
+                setOnClickListener { chooseReply(message) }
+                setOnLongClickListener { showMessageActions(message); true }
             }
             bubble.addView(text(message.senderName, 11f, muted))
             if (!message.replyText.isNullOrBlank()) bubble.addView(text("Reply: " + message.replyText, 12f, muted))
@@ -420,6 +450,8 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onPause() {
         super.onPause()
+        handler.removeCallbacks(stopTyping)
+        setTyping(false)
         FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
             FirebaseFirestore.getInstance().collection("presence").document(uid)
                 .set(mapOf("online" to false, "typing" to false, "lastSeen" to FieldValue.serverTimestamp()), SetOptions.merge())
