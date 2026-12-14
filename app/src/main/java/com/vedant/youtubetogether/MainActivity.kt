@@ -99,19 +99,22 @@ class MainActivity : AppCompatActivity() {
         installSwipe()
         setContentView(root)
         initializeFirebaseIdentity()
+        createNotificationChannel()
     }
 
     private fun initializeFirebaseIdentity() {
         val auth = FirebaseAuth.getInstance()
         if (auth.currentUser != null) {
             startChatSync()
+            startPresence()
             return
         }
         statusText.text = "Connecting…"
         auth.signInAnonymously().addOnCompleteListener(this) { task ->
             if (task.isSuccessful && auth.currentUser != null) {
                 startChatSync()
-            } else {
+                startPresence()
+            }
                 statusText.text = "Chat connection unavailable"
                 android.util.Log.e("TogetherFirebase", "Anonymous sign-in failed", task.exception)
             }
@@ -193,6 +196,58 @@ class MainActivity : AppCompatActivity() {
                 "Access is not configured yet"
             else "Couldn't send · retry when connected"
             android.util.Log.e("YoutubaChat", "Message send failed", error)
+        }
+    }
+
+    private fun chooseReply(message: ChatMessage) {
+        replyToId = message.id
+        replyToText = message.body.take(160)
+        toast("Replying to " + message.senderName)
+    }
+
+    private fun showMessageActions(message: ChatMessage) {
+        val mine = message.senderUid == FirebaseAuth.getInstance().currentUser?.uid
+        val actions = if (mine) arrayOf("Reply", "Edit", "Unsend") else arrayOf("Reply")
+        AlertDialog.Builder(this).setItems(actions) { _, which ->
+            when (actions[which]) {
+                "Reply" -> chooseReply(message)
+                "Edit" -> editMessage(message)
+                "Unsend" -> AlertDialog.Builder(this).setMessage("Unsend this message?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Unsend") { _, _ -> messagesRef.document(message.id).delete() }
+                    .show()
+            }
+        }.show()
+    }
+
+    private fun editMessage(message: ChatMessage) {
+        val input = EditText(this).apply { setText(message.body); setSelection(text.length) }
+        AlertDialog.Builder(this).setTitle("Edit message").setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val updated = input.text.toString().trim()
+                if (updated.isNotEmpty() && updated.length <= 4000) {
+                    messagesRef.document(message.id).update("text", updated, "edited", true)
+                }
+            }.show()
+    }
+
+    private fun startPresence() {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        val ref = FirebaseFirestore.getInstance().collection("presence")
+        ref.document(uid).set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp(), "typing" to false), SetOptions.merge())
+        presenceListener?.remove()
+        presenceListener = ref.addSnapshotListener { snap, _ ->
+            val otherOnline = snap?.documents?.any { it.id != uid && it.getBoolean("online") == true } == true
+            statusText.text = if (otherOnline) "Online" else "Connected"
+            typingText?.text = if (snap?.documents?.any { it.id != uid && it.getBoolean("typing") == true } == true) "Typing…" else ""
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            val channel = android.app.NotificationChannel("messages", "Messages", android.app.NotificationManager.IMPORTANCE_HIGH)
+            getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
@@ -365,6 +420,10 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onPause() {
         super.onPause()
+        FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
+            FirebaseFirestore.getInstance().collection("presence").document(uid)
+                .set(mapOf("online" to false, "typing" to false, "lastSeen" to FieldValue.serverTimestamp()), SetOptions.merge())
+        }
         if (drawerOpen) {
             drawer.animate().cancel()
             drawer.translationX = drawer.width.toFloat()
@@ -375,6 +434,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         messageListener?.remove()
+        presenceListener?.remove()
         youtube.destroy()
         super.onDestroy()
     }
