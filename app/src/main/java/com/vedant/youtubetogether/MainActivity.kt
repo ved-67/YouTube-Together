@@ -20,6 +20,12 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.messaging.FirebaseMessaging
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import java.security.MessageDigest
 import android.util.Base64
 
@@ -36,7 +42,16 @@ class MainActivity : AppCompatActivity() {
     private var downX = 0f
     private var downY = 0f
     private var messageListener: ListenerRegistration? = null
-    private data class ChatMessage(val id: String, val senderUid: String, val senderName: String, val body: String)
+    private var typingListener: ListenerRegistration? = null
+    private var presenceListener: ListenerRegistration? = null
+    private var typingText: TextView? = null
+    private var notificationButton: Button? = null
+    private var replyToId: String? = null
+    private var replyToText: String? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val stopTyping = Runnable { setTyping(false) }
+    private var typingWriteAt = 0L
+    private data class ChatMessage(val id: String, val senderUid: String, val senderName: String, val body: String, val replyText: String?, val edited: Boolean, val seenBy: List<String>)
     private val messages = mutableListOf<ChatMessage>()
     private val bg = 0xFF101010.toInt()
     private val panel = 0xFF171717.toInt()
