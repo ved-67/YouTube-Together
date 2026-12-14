@@ -30,7 +30,7 @@ create table if not exists public.messages (
   edited_at timestamptz,
   deleted_at timestamptz,
   read_at timestamptz,
-  constraint message_has_content check (coalesce(length(trim(body)), 0) > 0 or image_path is not null)
+  constraint message_has_content check (coalesce(length(trim(body)), 0) > 0)
 );
 create index if not exists messages_room_created_idx on public.messages(room_id, created_at);
 
@@ -78,7 +78,7 @@ for select to authenticated using (
 );
 create policy "room members can view membership" on public.room_members
 for select to authenticated using (
-  exists (select 1 from public.room_members mine where mine.room_id = room_id and mine.user_id = auth.uid())
+  exists (select 1 from public.room_members mine where mine.room_id = room_members.room_id and mine.user_id = auth.uid())
 );
 create policy "room members can read messages" on public.messages
 for select to authenticated using (
