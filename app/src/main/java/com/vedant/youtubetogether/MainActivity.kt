@@ -11,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.setPadding
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.security.MessageDigest
@@ -57,9 +58,8 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(chatButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(12) })
         buildDrawer()
-        root.addView(drawer, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * .84f).toInt(), -1, Gravity.END).apply {
-            translationX = (resources.displayMetrics.widthPixels * .84f)
-        })
+        root.addView(drawer, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * .84f).toInt(), -1, Gravity.END))
+        drawer.translationX = (resources.displayMetrics.widthPixels * .84f)
         installSwipe()
         setContentView(root)
     }
