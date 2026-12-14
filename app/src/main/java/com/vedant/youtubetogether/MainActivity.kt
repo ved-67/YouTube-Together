@@ -143,6 +143,10 @@ class MainActivity : AppCompatActivity() {
                         doc.getBoolean("edited") ?: false,
                         (doc.get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
                     ))
+                    val currentUid = FirebaseAuth.getInstance().currentUser?.uid
+                    if (currentUid != null && doc.getString("senderUid") != currentUid) {
+                        doc.reference.update("seenBy", FieldValue.arrayUnion(currentUid))
+                    }
                 }
                 statusText.text = "Live chat · messages synced"
                 renderMessages()
@@ -167,13 +171,20 @@ class MainActivity : AppCompatActivity() {
             "senderUid" to uid,
             "senderName" to name,
             "text" to body,
-            "createdAt" to FieldValue.serverTimestamp()
+            "createdAt" to FieldValue.serverTimestamp(),
+            "seenBy" to listOf(uid)
         )
+        if (replyToId != null && replyToText != null) {
+            payload["replyToId"] = replyToId!!
+            payload["replyToText"] = replyToText!!
+        }
         statusText.text = "Sending…"
         // Clear immediately for a responsive composer. Firestore queues writes while offline
         // and retries when connectivity returns; restore text only if this send fails.
         messageInput.text.clear()
         messagesRef.add(payload).addOnSuccessListener {
+            replyToId = null
+            replyToText = null
             statusText.text = "Connected"
         }.addOnFailureListener { error ->
             if (messageInput.text.isNullOrEmpty()) messageInput.setText(body)
