@@ -14,6 +14,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.setPadding
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.google.firebase.auth.FirebaseAuth
 import java.security.MessageDigest
 import android.util.Base64
 
@@ -62,6 +63,25 @@ class MainActivity : AppCompatActivity() {
         drawer.translationX = (resources.displayMetrics.widthPixels * .84f)
         installSwipe()
         setContentView(root)
+        initializeFirebaseIdentity()
+    }
+
+    // Creates a background Firebase identity. There is no login screen or user action.
+    private fun initializeFirebaseIdentity() {
+        val auth = FirebaseAuth.getInstance()
+        if (auth.currentUser != null) {
+            statusText.text = "Private space · device identity ready"
+            return
+        }
+        statusText.text = "Connecting securely…"
+        auth.signInAnonymously().addOnCompleteListener(this) { task ->
+            if (task.isSuccessful && auth.currentUser != null) {
+                statusText.text = "Private space · device connected"
+            } else {
+                statusText.text = "Offline · Firebase setup needed"
+                android.util.Log.e("TogetherFirebase", "Anonymous sign-in failed", task.exception)
+            }
+        }
     }
 
     private fun securePrefs(): android.content.SharedPreferences = try {
@@ -108,7 +128,7 @@ class MainActivity : AppCompatActivity() {
                 val value = input.text.toString().trim()
                 if (value.isNotEmpty()) {
                     messages.add(value); input.text.clear(); renderMessages()
-                    statusText.text = "Saved on this device · sync setup required"
+                    statusText.text = "Local preview · chat sync not connected yet"
                 }
             }
         })
