@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var messageList: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var messageInput: EditText
+    private var chatButton: TextView? = null
     private var drawerOpen = false
     private var unlocked = false
     private var downX = 0f
@@ -87,7 +88,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             loadUrl("https://m.youtube.com/")
         }
         root.addView(youtube, FrameLayout.LayoutParams(-1, -1))
-        val chatButton = TextView(this).apply {
+        chatButton = TextView(this).apply {
             text = "☰"
             textSize = 13f
             gravity = Gravity.CENTER
@@ -225,6 +226,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             FirebaseFirestore.getInstance().collection("presence").document(uid)
                 .set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp()), SetOptions.merge())
         }
+        if (chatButton?.visibility == View.GONE) registerShakeListener()
     }
 
     private fun chooseReply(message: ChatMessage) {
@@ -415,15 +417,25 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun showDrawer() {
         drawer.animate().translationX(0f).setDuration(220).start()
         if (unlocked) {
-            shakeCount = 0
-            firstShakeAt = 0L
-            lastShakeAt = 0L
-            accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+            resetShakeCounter()
+            registerShakeListener()
         }
     }
 
+    private fun registerShakeListener() {
+        accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+    }
+
+    private fun resetShakeCounter() {
+        shakeCount = 0
+        firstShakeAt = 0L
+        lastShakeAt = 0L
+    }
+
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER || !drawerOpen || !unlocked) return
+        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
+        val hiddenAndLocked = !drawerOpen && !unlocked && chatButton?.visibility == View.GONE
+        if (!hiddenAndLocked && (!drawerOpen || !unlocked)) return
         val x = event.values[0]
         val y = event.values[1]
         val z = event.values[2]
@@ -431,15 +443,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val now = System.currentTimeMillis()
         if (magnitude > 15.0f && now - lastShakeAt > 350L) {
             if (firstShakeAt == 0L || now - firstShakeAt > 2200L) {
-                shakeCount = 0
+                resetShakeCounter()
                 firstShakeAt = now
             }
             shakeCount++
             lastShakeAt = now
             if (shakeCount >= 3) {
-                sensorManager.unregisterListener(this)
-                closeDrawer()
-                toast("Locked")
+                resetShakeCounter()
+                if (drawerOpen && unlocked) {
+                    chatButton?.visibility = View.GONE
+                    closeDrawer()
+                    toast("Locked")
+                } else if (hiddenAndLocked) {
+                    chatButton?.visibility = View.VISIBLE
+                    sensorManager.unregisterListener(this)
+                    toast("Unlocked")
+                }
             }
         }
     }
@@ -447,7 +466,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) { }
     private fun closeDrawer() {
         sensorManager.unregisterListener(this)
-        drawer.animate().translationX(drawer.width.toFloat()).setDuration(180).withEndAction { drawerOpen = false; unlocked = false }.start()
+        drawer.animate().translationX(drawer.width.toFloat()).setDuration(180).withEndAction {
+            drawerOpen = false
+            unlocked = false
+            if (chatButton?.visibility == View.GONE) registerShakeListener()
+        }.start()
     }
 
     private fun passwordDialog() {
