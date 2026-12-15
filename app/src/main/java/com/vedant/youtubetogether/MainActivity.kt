@@ -32,6 +32,10 @@ import android.text.Editable
 import android.text.TextWatcher
 import java.security.MessageDigest
 import android.util.Base64
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
@@ -69,7 +73,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private val handler = Handler(Looper.getMainLooper())
     private val stopTyping = Runnable { setTyping(false) }
     private var typingWriteAt = 0L
-    private data class ChatMessage(val id: String, val senderUid: String, val senderName: String, val body: String, val replyText: String?, val edited: Boolean, val seenBy: List<String>)
+    private data class ChatMessage(val id: String, val senderUid: String, val senderName: String, val body: String, val replyText: String?, val edited: Boolean, val seenBy: List<String>, val sentAtMillis: Long)
     private val messages = mutableListOf<ChatMessage>()
     private val bg = 0xFF101010.toInt()
     private val panel = 0xFF171717.toInt()
@@ -198,7 +202,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         body,
                         doc.getString("replyToText"),
                         doc.getBoolean("edited") ?: false,
-                        (doc.get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        (doc.get("seenBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+                        doc.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis()
                     ))
                     val currentUid = FirebaseAuth.getInstance().currentUser?.uid
                     if (currentUid != null && doc.getString("senderUid") != currentUid) {
@@ -237,7 +242,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         statusText.text = "Sending…"
         val messageRef = messagesRef.document()
-        messages.add(ChatMessage(messageRef.id, uid, name, body, replyToText, false, listOf(uid)))
+        messages.add(ChatMessage(messageRef.id, uid, name, body, replyToText, false, listOf(uid), System.currentTimeMillis()))
         renderMessages()
         messageInput.text.clear()
         messageRef.set(payload).addOnSuccessListener {
@@ -451,7 +456,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             if (!message.replyText.isNullOrBlank()) bubble.addView(text("Reply: " + message.replyText, 12f, muted))
             bubble.addView(text(message.body))
             if (message.edited) bubble.addView(text("Edited", 10f, muted))
-            if (message.senderUid == myUid && message.seenBy.any { it != myUid }) bubble.addView(text("Seen", 10f, muted))
+            if (message.senderUid == myUid && message.seenBy.any { it != myUid }) {
+                bubble.addView(text("Seen", 10f, 0xFFFF3B30.toInt()))
+            }
+            val timeFormat = SimpleDateFormat("h:mm a", Locale("en", "IN")).apply {
+                timeZone = TimeZone.getTimeZone("Asia/Kolkata")
+            }
+            bubble.addView(text(timeFormat.format(Date(message.sentAtMillis)), 10f, muted))
             val lp = LinearLayout.LayoutParams(-2, -2).apply {
                 topMargin = dp(5); bottomMargin = dp(5)
                 gravity = if (message.senderUid == myUid) Gravity.END else Gravity.START
