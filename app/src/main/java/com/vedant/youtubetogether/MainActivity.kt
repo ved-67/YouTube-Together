@@ -490,90 +490,51 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun registerShakeListener() {
-        val sensor = accelerometer ?: return
-        gravityInitialized = false
-        sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+        accelerometer?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        }
     }
 
     private fun resetShakeCounter() {
         shakeCount = 0
         firstShakeAt = 0L
         lastShakeAt = 0L
-        shakeArmed = true
-        belowThresholdSince = 0L
-        gravityInitialized = false
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        val sensorEvent = event ?: return
-        if (sensorEvent.sensor.type != Sensor.TYPE_ACCELEROMETER) return
-
-        val canLock = drawerOpen && unlocked
-        val canUnlock = !drawerOpen && !unlocked &&
+        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
+        val hiddenAndLocked = !drawerOpen && !unlocked &&
             chatButton?.visibility == View.GONE && !instagramOpen
-        if (!canLock && !canUnlock) return
+        if (!hiddenAndLocked && (!drawerOpen || !unlocked)) return
 
-        val values = sensorEvent.values
-        if (!gravityInitialized) {
-            gravity[0] = values[0]
-            gravity[1] = values[1]
-            gravity[2] = values[2]
-            gravityInitialized = true
-            return
-        }
-
-        // Estimate gravity with a low-pass filter; subtract it to measure
-        // movement independently of how the phone is being held.
-        val alpha = 0.80f
-        val linearX = values[0] - gravity[0]
-        val linearY = values[1] - gravity[1]
-        val linearZ = values[2] - gravity[2]
-        gravity[0] = alpha * gravity[0] + (1f - alpha) * values[0]
-        gravity[1] = alpha * gravity[1] + (1f - alpha) * values[1]
-        gravity[2] = alpha * gravity[2] + (1f - alpha) * values[2]
-
-        val magnitude = kotlin.math.sqrt(
-            linearX * linearX + linearY * linearY + linearZ * linearZ
-        )
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
+        val magnitude = kotlin.math.sqrt(x * x + y * y + z * z)
         val now = System.currentTimeMillis()
 
-        // A deliberate shake must produce a stronger acceleration peak,
-        // then the phone must settle before another peak can count.
-        if (magnitude < 1.6f) {
-            if (belowThresholdSince == 0L) belowThresholdSince = now
-            if (now - belowThresholdSince >= 140L &&
-                now - lastShakeAt >= 450L) {
-                shakeArmed = true
-            }
-        } else {
-            belowThresholdSince = 0L
-        }
-
-        if (magnitude > 4.2f && shakeArmed) {
-            shakeArmed = false
-            belowThresholdSince = 0L
-            if (firstShakeAt == 0L || now - firstShakeAt > 3000L) {
-                shakeCount = 0
+        // Exact Build #53 gesture: three acceleration peaks over 15 m/s²,
+        // at least 350 ms apart, within a 2.2-second counting window.
+        if (magnitude > 15.0f && now - lastShakeAt > 350L) {
+            if (firstShakeAt == 0L || now - firstShakeAt > 2200L) {
+                resetShakeCounter()
                 firstShakeAt = now
             }
             shakeCount++
             lastShakeAt = now
 
             if (shakeCount >= 3) {
-                val lockNow = canLock
                 resetShakeCounter()
-                if (lockNow) {
+                if (drawerOpen && unlocked) {
                     chatButton?.visibility = View.GONE
                     closeDrawer()
                     toast("Locked")
-                } else {
+                } else if (hiddenAndLocked) {
                     chatButton?.visibility = View.VISIBLE
                     sensorManager.unregisterListener(this)
                     toast("Unlocked")
                 }
             }
-        } else if (firstShakeAt != 0L && now - firstShakeAt > 3000L) {
-            resetShakeCounter()
         }
     }
 
@@ -607,15 +568,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         drawer.animate().translationX(drawer.width.toFloat()).setDuration(180).withEndAction {
             drawerOpen = false
             if (!keepUnlock) unlocked = false
-            if (chatButton?.visibility == View.GONE && !instagramOpen) {
-                resetShakeCounter()
-                handler.postDelayed({
-                    if (!isFinishing && !drawerOpen && !unlocked &&
-                        chatButton?.visibility == View.GONE && !instagramOpen) {
-                        registerShakeListener()
-                    }
-                }, 250L)
-            }
+            if (chatButton?.visibility == View.GONE && !instagramOpen) registerShakeListener()
         }.start()
     }
 
