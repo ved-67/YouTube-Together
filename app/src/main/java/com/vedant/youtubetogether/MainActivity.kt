@@ -496,7 +496,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
+        if (event?.sensor?.type != accelerometer?.type) return
         val hiddenAndLocked = !drawerOpen && !unlocked && chatButton?.visibility == View.GONE
         if (!hiddenAndLocked && (!drawerOpen || !unlocked)) return
         val x = event.values[0]
