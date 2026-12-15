@@ -40,6 +40,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var lastShakeAt = 0L
     private lateinit var root: FrameLayout
     private lateinit var youtube: WebView
+    private lateinit var instagram: WebView
+    private var instagramExitButton: TextView? = null
+    private var instagramOpen = false
     private lateinit var drawer: LinearLayout
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var messageList: LinearLayout
@@ -88,6 +91,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             loadUrl("https://m.youtube.com/")
         }
         root.addView(youtube, FrameLayout.LayoutParams(-1, -1))
+        instagram = WebView(this).apply {
+            setBackgroundColor(bg)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.mediaPlaybackRequiresUserGesture = true
+            webViewClient = WebViewClient()
+            webChromeClient = WebChromeClient()
+            visibility = View.GONE
+        }
+        root.addView(instagram, FrameLayout.LayoutParams(-1, -1))
         chatButton = TextView(this).apply {
             text = "☰"
             textSize = 13f
@@ -104,6 +118,24 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         root.addView(chatButton, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.END or Gravity.CENTER_VERTICAL).apply {
             rightMargin = dp(8)
+        })
+        instagramExitButton = TextView(this).apply {
+            text = "EMERGENCY · BACK TO YT"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(0xFFE53935.toInt())
+            }
+            elevation = dp(8).toFloat()
+            visibility = View.GONE
+            setOnClickListener { emergencyBackToYoutube() }
+        }
+        root.addView(instagramExitButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(12)
+            rightMargin = dp(12)
         })
         buildDrawer()
         root.addView(drawer, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * .84f).toInt(), -1, Gravity.END))
@@ -310,7 +342,27 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(panel); setPadding(dp(16)); elevation = dp(16).toFloat()
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("Messages", 22f), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(text("Messages", 20f), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "Instagram"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            setOnClickListener { openInstagram() }
+        })
+        header.addView(TextView(this).apply {
+            text = "BACK TO YT"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(0xFFE53935.toInt())
+            }
+            setOnClickListener { emergencyBackToYoutube() }
+        })
         header.addView(Button(this).apply { text = "Close"; setOnClickListener { closeDrawer() } })
         drawer.addView(header)
         statusText = text("Connecting…", 12f, muted)
@@ -464,12 +516,33 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) { }
-    private fun closeDrawer() {
+    private fun openInstagram() {
+        if (!unlocked) return
+        instagramOpen = true
+        youtube.visibility = View.GONE
+        instagram.visibility = View.VISIBLE
+        chatButton?.visibility = View.GONE
+        instagramExitButton?.visibility = View.VISIBLE
+        if (instagram.url.isNullOrBlank()) instagram.loadUrl("https://www.instagram.com/")
+        closeDrawer(keepUnlock = true)
+    }
+
+    private fun emergencyBackToYoutube() {
+        instagramOpen = false
+        instagram.stopLoading()
+        instagram.visibility = View.GONE
+        youtube.visibility = View.VISIBLE
+        chatButton?.visibility = View.VISIBLE
+        instagramExitButton?.visibility = View.GONE
+        if (drawerOpen) closeDrawer() else unlocked = false
+        toast("Back to YouTube")
+    }
+
+    private fun closeDrawer(keepUnlock: Boolean = false) {
         sensorManager.unregisterListener(this)
         drawer.animate().translationX(drawer.width.toFloat()).setDuration(180).withEndAction {
             drawerOpen = false
-            unlocked = false
-            if (chatButton?.visibility == View.GONE) registerShakeListener()
+            if (!keepUnlock) unlocked = false
         }.start()
     }
 
@@ -524,7 +597,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
-        if (drawerOpen) closeDrawer() else if (youtube.canGoBack()) youtube.goBack() else super.onBackPressed()
+        if (instagramOpen) emergencyBackToYoutube()
+        else if (drawerOpen) closeDrawer()
+        else if (youtube.canGoBack()) youtube.goBack()
+        else super.onBackPressed()
     }
     override fun onPause() {
         super.onPause()
@@ -547,6 +623,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         messageListener?.remove()
         presenceListener?.remove()
         youtube.destroy()
+        instagram.destroy()
         super.onDestroy()
     }
 }
