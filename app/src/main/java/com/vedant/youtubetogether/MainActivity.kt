@@ -40,6 +40,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var firstShakeAt = 0L
     private var lastShakeAt = 0L
     private var shakeArmed = true
+    private var belowThresholdSince = 0L
     private val gravity = FloatArray(3)
     private var gravityInitialized = false
     private lateinit var root: FrameLayout
@@ -499,6 +500,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         firstShakeAt = 0L
         lastShakeAt = 0L
         shakeArmed = true
+        belowThresholdSince = 0L
         gravityInitialized = false
     }
 
@@ -535,13 +537,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         )
         val now = System.currentTimeMillis()
 
-        // Count separate shake peaks, requiring the phone to settle briefly
-        // between them. A 3.5-second window accommodates normal hand motion.
-        if (magnitude < 1.0f) shakeArmed = true
+        // A deliberate shake must produce a stronger acceleration peak,
+        // then the phone must settle before another peak can count.
+        if (magnitude < 1.6f) {
+            if (belowThresholdSince == 0L) belowThresholdSince = now
+            if (now - belowThresholdSince >= 140L &&
+                now - lastShakeAt >= 450L) {
+                shakeArmed = true
+            }
+        } else {
+            belowThresholdSince = 0L
+        }
 
-        if (magnitude > 2.4f && shakeArmed && now - lastShakeAt >= 260L) {
+        if (magnitude > 4.2f && shakeArmed) {
             shakeArmed = false
-            if (firstShakeAt == 0L || now - firstShakeAt > 3500L) {
+            belowThresholdSince = 0L
+            if (firstShakeAt == 0L || now - firstShakeAt > 3000L) {
                 shakeCount = 0
                 firstShakeAt = now
             }
@@ -561,7 +572,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     toast("Unlocked")
                 }
             }
-        } else if (firstShakeAt != 0L && now - firstShakeAt > 3500L) {
+        } else if (firstShakeAt != 0L && now - firstShakeAt > 3000L) {
             resetShakeCounter()
         }
     }
