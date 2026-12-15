@@ -274,6 +274,67 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    private fun confirmClearAllChats() {
+        AlertDialog.Builder(this)
+            .setTitle("Clear all chats?")
+            .setMessage("This will permanently delete the entire shared conversation for both phones. This cannot be undone.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Clear all") { _, _ -> clearAllChats() }
+            .show()
+    }
+
+    private fun clearAllChats() {
+        statusText.text = "Clearing shared chat…"
+        val db = FirebaseFirestore.getInstance()
+        messagesRef.get()
+            .addOnSuccessListener { snapshot ->
+                val docs = snapshot.documents
+                if (docs.isEmpty()) {
+                    messages.clear()
+                    renderMessages()
+                    statusText.text = "Chat is already empty"
+                    toast("No messages to clear")
+                    return@addOnSuccessListener
+                }
+
+                // Firestore batches are limited to 500 writes; use smaller
+                // sequential batches for long conversations.
+                fun deleteNextBatch(startIndex: Int) {
+                    val endIndex = minOf(startIndex + 450, docs.size)
+                    val batch = db.batch()
+                    docs.subList(startIndex, endIndex).forEach { doc ->
+                        batch.delete(doc.reference)
+                    }
+                    batch.commit()
+                        .addOnSuccessListener {
+                            if (endIndex < docs.size) {
+                                deleteNextBatch(endIndex)
+                            } else {
+                                messages.clear()
+                                replyToId = null
+                                replyToText = null
+                                updateReplyPreview()
+                                renderMessages()
+                                statusText.text = "Live chat · messages synced"
+                                toast("All chats cleared for everyone")
+                            }
+                        }
+                        .addOnFailureListener { error ->
+                            statusText.text = "Could not clear all chats"
+                            android.util.Log.e("YoutubaChat", "Clear all failed", error)
+                            toast("Clear failed · check Firebase rules and connection")
+                        }
+                }
+
+                deleteNextBatch(0)
+            }
+            .addOnFailureListener { error ->
+                statusText.text = "Could not load shared chat"
+                android.util.Log.e("YoutubaChat", "Could not load messages to clear", error)
+                toast("Clear failed · check connection")
+            }
+    }
+
     private fun setTyping(value: Boolean) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         val now = System.currentTimeMillis()
@@ -421,6 +482,18 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(text("Messages", 20f), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "Clear all"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(0xFFE53935.toInt())
+            }
+            setOnClickListener { confirmClearAllChats() }
+        })
         header.addView(TextView(this).apply {
             text = "Instagram"
             textSize = 11f
