@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var shakeCount = 0
     private var firstShakeAt = 0L
     private var lastShakeAt = 0L
+    private var shakeArmed = true
     private lateinit var root: FrameLayout
     private lateinit var youtube: WebView
     private lateinit var instagram: WebView
@@ -349,6 +350,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             gravity = Gravity.CENTER
             setTextColor(white)
             setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(0xFFE53935.toInt())
+            }
             setOnClickListener { openInstagram() }
         })
         header.addView(TextView(this).apply {
@@ -482,6 +487,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         shakeCount = 0
         firstShakeAt = 0L
         lastShakeAt = 0L
+        shakeArmed = true
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -493,16 +499,24 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val z = event.values[2]
         val magnitude = kotlin.math.sqrt(x * x + y * y + z * z)
         val now = System.currentTimeMillis()
-        if (magnitude > 15.0f && now - lastShakeAt > 350L) {
-            if (firstShakeAt == 0L || now - firstShakeAt > 2200L) {
+
+        // Re-arm only after the phone settles, so one long movement is not
+        // counted repeatedly, but three deliberate moderate shakes are.
+        if (magnitude < 10.5f) shakeArmed = true
+
+        if (magnitude > 12.5f && shakeArmed && now - lastShakeAt > 250L) {
+            shakeArmed = false
+            if (firstShakeAt == 0L || now - firstShakeAt > 3200L) {
                 resetShakeCounter()
                 firstShakeAt = now
+                shakeArmed = false
             }
             shakeCount++
             lastShakeAt = now
             if (shakeCount >= 3) {
+                val wasUnlocked = drawerOpen && unlocked
                 resetShakeCounter()
-                if (drawerOpen && unlocked) {
+                if (wasUnlocked) {
                     chatButton?.visibility = View.GONE
                     closeDrawer()
                     toast("Locked")
