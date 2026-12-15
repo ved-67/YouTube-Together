@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var messageScroll: ScrollView? = null
     private var isAppInForeground = false
     private var localTyping = false
+    private var lastTypingWriteAt = 0L
     private val presenceHeartbeat = object : Runnable {
         override fun run() {
             if (!isAppInForeground) return
@@ -274,13 +275,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun setTyping(value: Boolean) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
-        if (localTyping == value) return
+        val now = System.currentTimeMillis()
+
+        // Avoid a Firestore write for every character, but refresh the typing
+        // timestamp every 3 seconds while the user continues typing.
+        if (localTyping == value && !(value && now - lastTypingWriteAt >= 3_000L)) return
+
         localTyping = value
+        lastTypingWriteAt = now
         FirebaseFirestore.getInstance().collection("presence").document(uid)
             .set(
                 mapOf(
                     "typing" to value,
-                    "typingUpdatedAt" to FieldValue.serverTimestamp()
+                    "typingUpdatedAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
                 ),
                 SetOptions.merge()
             )
@@ -379,8 +387,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             presenceText?.text = if (otherOnline) "Online" else "Offline"
             presenceText?.setTextColor(if (otherOnline) 0xFF4CAF50.toInt() else muted)
 
-            val typingAt = other?.getTimestamp("typingUpdatedAt")?.toDate()?.time ?: 0L
-            val typingFresh = typingAt > 0L && now - typingAt in 0L..5_000L
+            // Support both current clients and older installs that wrote updatedAt.
+            val typingAt = (other?.getTimestamp("typingUpdatedAt")
+                ?: other?.getTimestamp("updatedAt"))?.toDate()?.time ?: 0L
+            val typingFresh = typingAt > 0L && now - typingAt in 0L..6_000L
             val isPeerTyping = otherOnline && typingFresh && other?.getBoolean("typing") == true
             typingText?.text = if (isPeerTyping) "Typing…" else ""
         }
@@ -522,8 +532,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             messageList.addView(bubble, lp)
         }
         // Snap to the newest message after the view hierarchy has measured.
-        messageList.post {
-            messageScroll?.fullScroll(View.FOCUS_DOWN)
+        messageScroll?.post {
+            fullScroll(View.FOCUS_DOWN)
         }
     }
 
