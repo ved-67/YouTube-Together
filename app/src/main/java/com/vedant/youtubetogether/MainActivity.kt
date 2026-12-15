@@ -2,8 +2,7 @@ package com.vedant.youtubetogether
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
-import android.content.Intent
-import android.net.Uri
+import android.webkit.CookieManager
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.hardware.Sensor
@@ -103,6 +102,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
             settings.mediaPlaybackRequiresUserGesture = true
+            settings.javaScriptCanOpenWindowsAutomatically = true
+            settings.setSupportMultipleWindows(false)
+            settings.databaseEnabled = true
+            settings.userAgentString = "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = WebViewClient()
             webChromeClient = WebChromeClient()
             visibility = View.GONE
@@ -496,12 +501,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event?.sensor?.type != accelerometer?.type) return
+        val sensorEvent = event ?: return
+        if (sensorEvent.sensor.type != accelerometer?.type) return
         val hiddenAndLocked = !drawerOpen && !unlocked && chatButton?.visibility == View.GONE
         if (!hiddenAndLocked && (!drawerOpen || !unlocked)) return
-        val x = event.values[0]
-        val y = event.values[1]
-        val z = event.values[2]
+        val x = sensorEvent.values[0]
+        val y = sensorEvent.values[1]
+        val z = sensorEvent.values[2]
         val magnitude = kotlin.math.sqrt(x * x + y * y + z * z)
         val now = System.currentTimeMillis()
 
@@ -539,19 +545,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) { }
     private fun openInstagram() {
         if (!unlocked) return
-        // Prefer Instagram's official app because Instagram may reject embedded WebView login.
-        closeDrawer()
-        val url = Uri.parse("https://www.instagram.com/")
-        val appIntent = Intent(Intent.ACTION_VIEW, url).setPackage("com.instagram.android")
-        try {
-            startActivity(appIntent)
-        } catch (_: android.content.ActivityNotFoundException) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, url))
-            } catch (_: Exception) {
-                toast("No browser available to open Instagram")
-            }
+        instagramOpen = true
+        youtube.visibility = View.GONE
+        instagram.visibility = View.VISIBLE
+        chatButton?.visibility = View.GONE
+        instagramExitButton?.visibility = View.VISIBLE
+        if (instagram.url.isNullOrBlank()) {
+            instagram.loadUrl("https://www.instagram.com/")
         }
+        closeDrawer(keepUnlock = true)
     }
 
     private fun emergencyBackToYoutube() {
