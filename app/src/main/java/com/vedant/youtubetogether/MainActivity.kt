@@ -40,7 +40,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var firstShakeAt = 0L
     private var lastShakeAt = 0L
     private var shakeArmed = true
-    private var usingLinearAcceleration = false
+    private val gravity = FloatArray(3)
+    private var gravityInitialized = false
     private lateinit var root: FrameLayout
     private lateinit var youtube: WebView
     private lateinit var instagram: WebView
@@ -81,9 +82,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         super.onCreate(savedInstanceState)
         prefs = securePrefs()
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
-        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
-            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        usingLinearAcceleration = accelerometer?.type == Sensor.TYPE_LINEAR_ACCELERATION
+        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         root = FrameLayout(this).apply { setBackgroundColor(bg) }
         youtube = WebView(this).apply {
             setBackgroundColor(bg)
@@ -131,11 +130,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             rightMargin = dp(8)
         })
         instagramExitButton = TextView(this).apply {
-            text = "EMERGENCY · BACK TO YT"
-            textSize = 12f
+            text = "BACK TO YT"
+            textSize = 10f
             gravity = Gravity.CENTER
             setTextColor(white)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(8), dp(5), dp(8), dp(5))
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(0xFFE53935.toInt())
@@ -145,8 +144,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             setOnClickListener { emergencyBackToYoutube() }
         }
         root.addView(instagramExitButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(12)
-            rightMargin = dp(12)
+            topMargin = dp(10)
+            rightMargin = dp(10)
         })
         buildDrawer()
         root.addView(drawer, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * .84f).toInt(), -1, Gravity.END))
@@ -490,7 +489,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun registerShakeListener() {
-        accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        val sensor = accelerometer ?: return
+        gravityInitialized = false
+        sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
     }
 
     private fun resetShakeCounter() {
@@ -498,47 +499,70 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         firstShakeAt = 0L
         lastShakeAt = 0L
         shakeArmed = true
+        gravityInitialized = false
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
         val sensorEvent = event ?: return
-        if (sensorEvent.sensor.type != accelerometer?.type) return
-        val hiddenAndLocked = !drawerOpen && !unlocked && chatButton?.visibility == View.GONE
-        if (!hiddenAndLocked && (!drawerOpen || !unlocked)) return
-        val x = sensorEvent.values[0]
-        val y = sensorEvent.values[1]
-        val z = sensorEvent.values[2]
-        val magnitude = kotlin.math.sqrt(x * x + y * y + z * z)
+        if (sensorEvent.sensor.type != Sensor.TYPE_ACCELEROMETER) return
+
+        val canLock = drawerOpen && unlocked
+        val canUnlock = !drawerOpen && !unlocked &&
+            chatButton?.visibility == View.GONE && !instagramOpen
+        if (!canLock && !canUnlock) return
+
+        val values = sensorEvent.values
+        if (!gravityInitialized) {
+            gravity[0] = values[0]
+            gravity[1] = values[1]
+            gravity[2] = values[2]
+            gravityInitialized = true
+            return
+        }
+
+        // Estimate gravity with a low-pass filter; subtract it to measure
+        // movement independently of how the phone is being held.
+        val alpha = 0.80f
+        val linearX = values[0] - gravity[0]
+        val linearY = values[1] - gravity[1]
+        val linearZ = values[2] - gravity[2]
+        gravity[0] = alpha * gravity[0] + (1f - alpha) * values[0]
+        gravity[1] = alpha * gravity[1] + (1f - alpha) * values[1]
+        gravity[2] = alpha * gravity[2] + (1f - alpha) * values[2]
+
+        val magnitude = kotlin.math.sqrt(
+            linearX * linearX + linearY * linearY + linearZ * linearZ
+        )
         val now = System.currentTimeMillis()
 
-        // Re-arm only after the phone settles, so one long movement is not
-        // counted repeatedly, but three deliberate moderate shakes are.
-        val rearmThreshold = if (usingLinearAcceleration) 1.2f else 10.5f
-        val shakeThreshold = if (usingLinearAcceleration) 2.8f else 12.5f
-        if (magnitude < rearmThreshold) shakeArmed = true
+        // Count separate shake peaks, requiring the phone to settle briefly
+        // between them. A 3.5-second window accommodates normal hand motion.
+        if (magnitude < 1.0f) shakeArmed = true
 
-        if (magnitude > shakeThreshold && shakeArmed && now - lastShakeAt > 250L) {
+        if (magnitude > 2.4f && shakeArmed && now - lastShakeAt >= 260L) {
             shakeArmed = false
-            if (firstShakeAt == 0L || now - firstShakeAt > 3200L) {
-                resetShakeCounter()
+            if (firstShakeAt == 0L || now - firstShakeAt > 3500L) {
+                shakeCount = 0
                 firstShakeAt = now
-                shakeArmed = false
             }
             shakeCount++
             lastShakeAt = now
+
             if (shakeCount >= 3) {
-                val wasUnlocked = drawerOpen && unlocked
+                val lockNow = canLock
                 resetShakeCounter()
-                if (wasUnlocked) {
+                if (lockNow) {
                     chatButton?.visibility = View.GONE
                     closeDrawer()
                     toast("Locked")
-                } else if (hiddenAndLocked) {
+                } else {
                     chatButton?.visibility = View.VISIBLE
                     sensorManager.unregisterListener(this)
                     toast("Unlocked")
                 }
             }
+        } else if (firstShakeAt != 0L && now - firstShakeAt > 3500L) {
+            resetShakeCounter()
         }
     }
 
@@ -574,7 +598,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             if (!keepUnlock) unlocked = false
             if (chatButton?.visibility == View.GONE && !instagramOpen) {
                 resetShakeCounter()
-                registerShakeListener()
+                handler.postDelayed({
+                    if (!isFinishing && !drawerOpen && !unlocked &&
+                        chatButton?.visibility == View.GONE && !instagramOpen) {
+                        registerShakeListener()
+                    }
+                }, 250L)
             }
         }.start()
     }
