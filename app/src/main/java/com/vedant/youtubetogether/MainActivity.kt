@@ -70,6 +70,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var replyPreview: TextView? = null
     private var replyToId: String? = null
     private var replyToText: String? = null
+    private var messageScroll: ScrollView? = null
+    private var isAppInForeground = false
+    private var localTyping = false
+    private val presenceHeartbeat = object : Runnable {
+        override fun run() {
+            if (!isAppInForeground) return
+            writePresenceOnline(true)
+            handler.postDelayed(this, 20_000L)
+        }
+    }
     private val handler = Handler(Looper.getMainLooper())
     private val stopTyping = Runnable { setTyping(false) }
     private var typingWriteAt = 0L
@@ -264,16 +274,38 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun setTyping(value: Boolean) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        if (localTyping == value) return
+        localTyping = value
         FirebaseFirestore.getInstance().collection("presence").document(uid)
-            .set(mapOf("typing" to value, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+            .set(
+                mapOf(
+                    "typing" to value,
+                    "typingUpdatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
+    }
+
+    private fun writePresenceOnline(online: Boolean) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        FirebaseFirestore.getInstance().collection("presence").document(uid)
+            .set(
+                mapOf(
+                    "online" to online,
+                    "lastSeen" to FieldValue.serverTimestamp(),
+                    "typing" to (if (online) localTyping else false),
+                    "typingUpdatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
     }
 
     override fun onResume() {
         super.onResume()
-        FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
-            FirebaseFirestore.getInstance().collection("presence").document(uid)
-                .set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp()), SetOptions.merge())
-        }
+        isAppInForeground = true
+        writePresenceOnline(true)
+        handler.removeCallbacks(presenceHeartbeat)
+        handler.postDelayed(presenceHeartbeat, 20_000L)
         if (chatButton?.visibility == View.GONE) registerShakeListener()
     }
 
@@ -325,18 +357,37 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun startPresence() {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         val ref = FirebaseFirestore.getInstance().collection("presence")
-        ref.document(uid).set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp(), "typing" to false), SetOptions.merge())
         presenceListener?.remove()
         presenceListener = ref.addSnapshotListener { snap, error ->
             if (error != null || snap == null) {
                 presenceText?.text = "Status unavailable"
+                typingText?.text = ""
                 return@addSnapshotListener
             }
-            val other = snap.documents.firstOrNull { it.id != uid }
-            val otherOnline = other?.getBoolean("online") == true
+
+            // The shared chat is a two-person conversation. Pick the freshest
+            // peer record and reject stale records left behind after force-stop.
+            val now = System.currentTimeMillis()
+            val other = snap.documents
+                .filter { it.id != uid }
+                .maxByOrNull { it.getTimestamp("lastSeen")?.toDate()?.time ?: 0L }
+
+            val lastSeenAt = other?.getTimestamp("lastSeen")?.toDate()?.time ?: 0L
+            val freshPresence = other != null && lastSeenAt > 0L && now - lastSeenAt in 0L..60_000L
+            val otherOnline = freshPresence && other?.getBoolean("online") == true
+
             presenceText?.text = if (otherOnline) "Online" else "Offline"
             presenceText?.setTextColor(if (otherOnline) 0xFF4CAF50.toInt() else muted)
-            typingText?.text = if (other?.getBoolean("typing") == true) "Typing…" else ""
+
+            val typingAt = other?.getTimestamp("typingUpdatedAt")?.toDate()?.time ?: 0L
+            val typingFresh = typingAt > 0L && now - typingAt in 0L..5_000L
+            val isPeerTyping = otherOnline && typingFresh && other?.getBoolean("typing") == true
+            typingText?.text = if (isPeerTyping) "Typing…" else ""
+        }
+        if (isAppInForeground) {
+            writePresenceOnline(true)
+            handler.removeCallbacks(presenceHeartbeat)
+            handler.postDelayed(presenceHeartbeat, 20_000L)
         }
     }
 
@@ -400,6 +451,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         drawer.addView(typingText)
         val scroll = ScrollView(this)
+        messageScroll = scroll
         messageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(messageList)
         drawer.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -468,6 +520,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 gravity = if (message.senderUid == myUid) Gravity.END else Gravity.START
             }
             messageList.addView(bubble, lp)
+        }
+        // Snap to the newest message after the view hierarchy has measured.
+        messageList.post {
+            messageScroll?.fullScroll(View.FOCUS_DOWN)
         }
     }
 
@@ -641,12 +697,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
     override fun onPause() {
         super.onPause()
+        isAppInForeground = false
+        handler.removeCallbacks(presenceHeartbeat)
         handler.removeCallbacks(stopTyping)
         setTyping(false)
-        FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
-            FirebaseFirestore.getInstance().collection("presence").document(uid)
-                .set(mapOf("online" to false, "typing" to false, "lastSeen" to FieldValue.serverTimestamp()), SetOptions.merge())
-        }
+        writePresenceOnline(false)
         sensorManager.unregisterListener(this)
         if (drawerOpen) {
             drawer.animate().cancel()
