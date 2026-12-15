@@ -2,6 +2,8 @@ package com.vedant.youtubetogether
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.hardware.Sensor
@@ -39,6 +41,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var firstShakeAt = 0L
     private var lastShakeAt = 0L
     private var shakeArmed = true
+    private var usingLinearAcceleration = false
     private lateinit var root: FrameLayout
     private lateinit var youtube: WebView
     private lateinit var instagram: WebView
@@ -79,7 +82,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         super.onCreate(savedInstanceState)
         prefs = securePrefs()
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
-        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        usingLinearAcceleration = accelerometer?.type == Sensor.TYPE_LINEAR_ACCELERATION
         root = FrameLayout(this).apply { setBackgroundColor(bg) }
         youtube = WebView(this).apply {
             setBackgroundColor(bg)
@@ -502,9 +507,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         // Re-arm only after the phone settles, so one long movement is not
         // counted repeatedly, but three deliberate moderate shakes are.
-        if (magnitude < 10.5f) shakeArmed = true
+        val rearmThreshold = if (usingLinearAcceleration) 1.2f else 10.5f
+        val shakeThreshold = if (usingLinearAcceleration) 2.8f else 12.5f
+        if (magnitude < rearmThreshold) shakeArmed = true
 
-        if (magnitude > 12.5f && shakeArmed && now - lastShakeAt > 250L) {
+        if (magnitude > shakeThreshold && shakeArmed && now - lastShakeAt > 250L) {
             shakeArmed = false
             if (firstShakeAt == 0L || now - firstShakeAt > 3200L) {
                 resetShakeCounter()
@@ -532,13 +539,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) { }
     private fun openInstagram() {
         if (!unlocked) return
-        instagramOpen = true
-        youtube.visibility = View.GONE
-        instagram.visibility = View.VISIBLE
-        chatButton?.visibility = View.GONE
-        instagramExitButton?.visibility = View.VISIBLE
-        if (instagram.url.isNullOrBlank()) instagram.loadUrl("https://www.instagram.com/")
-        closeDrawer(keepUnlock = true)
+        // Prefer Instagram's official app because Instagram may reject embedded WebView login.
+        closeDrawer()
+        val url = Uri.parse("https://www.instagram.com/")
+        val appIntent = Intent(Intent.ACTION_VIEW, url).setPackage("com.instagram.android")
+        try {
+            startActivity(appIntent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, url))
+            } catch (_: Exception) {
+                toast("No browser available to open Instagram")
+            }
+        }
     }
 
     private fun emergencyBackToYoutube() {
@@ -557,6 +570,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         drawer.animate().translationX(drawer.width.toFloat()).setDuration(180).withEndAction {
             drawerOpen = false
             if (!keepUnlock) unlocked = false
+            if (chatButton?.visibility == View.GONE && !instagramOpen) {
+                resetShakeCounter()
+                registerShakeListener()
+            }
         }.start()
     }
 
