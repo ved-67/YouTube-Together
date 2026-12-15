@@ -533,7 +533,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         // Snap to the newest message after the view hierarchy has measured.
         messageScroll?.post {
-            fullScroll(View.FOCUS_DOWN)
+            messageScroll?.fullScroll(View.FOCUS_DOWN)
         }
     }
 
