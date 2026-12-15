@@ -142,8 +142,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             contentDescription = "Open chat"
             setOnClickListener { openDrawer() }
         }
-        root.addView(chatButton, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+        root.addView(chatButton, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(8)
+            bottomMargin = dp(100)
         })
         instagramExitButton = TextView(this).apply {
             text = "BACK TO YT"
